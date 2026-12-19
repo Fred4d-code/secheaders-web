@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>secheaders – cek header keamanan website</title>
+<meta name="claude:search" content="Alat web untuk mengecek header keamanan HTTP sebuah website (HSTS, CSP, X-Frame-Options, cookie flags) dan memberi nilai A sampai F dengan saran perbaikan. Mirip securityheaders.com atau Mozilla Observatory.">
+<style>
+:root{
+  --bg:#f2f4f7; --card:#ffffff; --ink:#16202e; --muted:#5d6b7c; --line:#d9dfe7;
+  --accent:#0b6e75; --accent-ink:#ffffff;
+  --a:#2f8f4e; --b:#5a9c2f; --c:#c47f00; --d:#d9631e; --f:#c62f3a;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#10161f; --card:#18212d; --ink:#e7ecf2; --muted:#9aa8b8; --line:#2b3745;
+    --accent:#4fc0c6; --accent-ink:#06282b;
+    --a:#59c57c; --b:#8bc34a; --c:#e3a33a; --d:#e8793f; --f:#ef6a73;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10161f; --card:#18212d; --ink:#e7ecf2; --muted:#9aa8b8; --line:#2b3745;
+  --accent:#4fc0c6; --accent-ink:#06282b;
+  --a:#59c57c; --b:#8bc34a; --c:#e3a33a; --d:#e8793f; --f:#ef6a73;
+  color-scheme:dark;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 "Avenir Next","Segoe UI",Roboto,system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.6rem;line-height:1.2;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:8px}
+input[type=text]{flex:1;width:100%;font:15px ui-monospace,Menlo,Consolas,monospace;color:var(--ink);
+  background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;border-radius:8px;padding:10px 16px;cursor:pointer;
+  border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink)}
+button:disabled{opacity:.6;cursor:default}
+.hint{color:var(--muted);font-size:.85rem;margin:8px 0 0}
+.err{color:var(--f);font-weight:600;margin:10px 0 0}
+.grade{display:flex;align-items:center;gap:16px}
+.grade .letter{font-size:2.6rem;font-weight:800;width:1.4em;text-align:center;border-radius:12px;color:#fff;line-height:1.4em}
+.grade .score{font-size:1.1rem;color:var(--muted)}
+.grade.A .letter{background:var(--a)} .grade.B .letter{background:var(--b)}
+.grade.C .letter{background:var(--c)} .grade.D .letter{background:var(--d)} .grade.F .letter{background:var(--f)}
+.findings{list-style:none;margin:14px 0 0;padding:0}
+.findings li{border-top:1px solid var(--line);padding:10px 0}
+.f-head{display:flex;gap:8px;align-items:baseline;font-weight:600}
+.f-head .mark{width:1.4em}
+.ok .mark{color:var(--a)} .miss .mark{color:var(--f)}
+.advice{color:var(--muted);font-size:.9rem;margin:4px 0 0 1.4em}
+.note{color:var(--muted);font-size:.9rem;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.config{color:var(--muted);font-size:.85rem}
+.scope{color:var(--muted);font-size:.85rem;margin-top:-4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>secheaders</h1>
+  <p class="sub">Cek header keamanan HTTP sebuah website dan dapatkan nilai A sampai F dengan saran perbaikan.</p>
+  <p class="scope">Hanya cek situs milik Anda sendiri atau yang sudah diberi izin untuk diuji.</p>
+
+  <section class="card">
+    <div class="row">
+      <input id="url" type="text" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="go" type="button">Cek</button>
+    </div>
+    <p class="hint">Hasil diambil lewat server perantara (Cloudflare Worker) agar bisa membaca semua header keamanan, bukan langsung dari browser Anda.</p>
+    <p class="err" id="msg" role="alert"></p>
+  </section>
+
+  <section class="card" id="result" hidden></section>
+</main>
+
+<script>
+(function () {
+  // Ganti dengan URL Worker Anda sendiri setelah dideploy, misalnya:
+  // "https://secheaders-api.NAMA-ANDA.workers.dev"
+  var API_BASE = "https://secheaders-api.aadityapratamaa158.workers.dev";
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function render(report) {
+    var box = $("result");
+    box.hidden = false;
+    box.textContent = "";
+
+    var grade = el("div", "grade " + report.grade);
+    var letter = el("div", "letter", report.grade);
+    var score = el("div", "score", "Skor " + report.score + "/100  \u2014  " + report.url);
+    grade.appendChild(letter); grade.appendChild(score);
+    box.appendChild(grade);
+
+    var list = el("ul", "findings");
+    report.findings.forEach(function (f) {
+      var li = el("li", f.present ? "ok" : "miss");
+      var head = el("div", "f-head");
+      head.appendChild(el("span", "mark", f.present ? "\u2713" : "\u2717"));
+      head.appendChild(el("span", null, f.header));
+      li.appendChild(head);
+      if (!f.present && f.advice) li.appendChild(el("div", "advice", f.advice));
+      list.appendChild(li);
+    });
+    box.appendChild(list);
+
+    if (report.verbose_server) {
+      box.appendChild(el("p", "note",
+        "Catatan: header Server membocorkan versi ('" + report.server_header + "'). " +
+        "Sebaiknya disembunyikan agar lebih sulit dicari celah keamanannya."));
+    }
+  }
+
+  function run() {
+    var msg = $("msg");
+    msg.textContent = "";
+    $("result").hidden = true;
+    var target = $("url").value.trim();
+    if (!target) { msg.textContent = "Masukkan alamat website dulu."; return; }
+    if (API_BASE.indexOf("REPLACE_WITH") === 0) {
+      msg.textContent = "Belum terhubung ke server pengecek. Lihat README untuk langkah deploy Worker-nya.";
+      return;
+    }
+
+    var btn = $("go");
+    btn.disabled = true; btn.textContent = "Mengecek...";
+    fetch(API_BASE + "?url=" + encodeURIComponent(target))
+      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
+      .then(function (res) {
+        if (!res.ok) { msg.textContent = res.data.error || "Gagal mengecek situs ini."; return; }
+        render(res.data);
+      })
+      .catch(function () {
+        msg.textContent = "Tidak bisa menghubungi server pengecek. Coba lagi sebentar lagi.";
+      })
+      .finally(function () {
+        btn.disabled = false; btn.textContent = "Cek";
+      });
+  }
+
+  $("go").addEventListener("click", run);
+  $("url").addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+})();
+</script>
+</body>
+</html>
